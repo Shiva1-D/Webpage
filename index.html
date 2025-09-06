@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Feature Card → Backend Algorithm → Charts</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #f7f7fb;
+      --card: #ffffff;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --accent: #1d4ed8;
+      --border: #e5e7eb;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Inter, Arial, sans-serif;
+      background: var(--bg); color: var(--text);
+    }
+    .container { max-width: 1100px; margin: 40px auto; padding: 0 16px; }
+    h1 { font-size: 28px; margin: 0 0 6px; }
+    .sub { color: var(--muted); margin-bottom: 24px; }
+
+    .grid {
+      display: grid; gap: 16px;
+      grid-template-columns: 1fr;
+    }
+    @media (min-width: 980px) {
+      .grid { grid-template-columns: 360px 1fr; }
+    }
+
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 16px; padding: 16px 16px;
+      box-shadow: 0 10px 20px rgba(0,0,0,0.04);
+    }
+    .card h2 { margin: 0 0 12px; font-size: 18px; }
+    .row { display: grid; gap: 10px; grid-template-columns: 1fr 1fr; }
+    .row-3 { grid-template-columns: 1fr 1fr 1fr; }
+    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .field input {
+      width: 100%; padding: 10px 12px; border: 1px solid var(--border);
+      border-radius: 10px; background: #fff; color: var(--text); font-size: 14px;
+    }
+    .actions {
+      display: flex; gap: 10px; margin-top: 12px; align-items: center;
+    }
+    button {
+      appearance: none; border: 1px solid var(--accent); background: var(--accent); color: #fff;
+      padding: 10px 14px; border-radius: 10px; font-size: 14px; cursor: pointer; font-weight: 600;
+    }
+    button.secondary {
+      background: transparent; color: var(--accent);
+    }
+    .status { color: var(--muted); font-size: 13px; }
+
+    .charts { display: grid; gap: 16px; grid-template-columns: 1fr; }
+    @media (min-width: 980px) {
+      .charts { grid-template-columns: 1fr 1fr; }
+    }
+    canvas { width: 100% !important; height: 360px !important; }
+
+    .metrics {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 8px;
+    }
+    .pill {
+      background: #f3f4f6; border: 1px solid var(--border); border-radius: 999px;
+      padding: 8px 12px; font-size: 13px; text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Interactive Algorithm Demo</h1>
+    <div class="sub">Inputs on the left → server runs the algorithm → charts update with results.</div>
+
+    <div class="grid">
+      <!-- Feature Card (User Inputs) -->
+      <div class="card">
+        <h2>Feature Card — Inputs</h2>
+        <div class="row">
+          <div class="field">
+            <label for="a">a (amplitude / weight)</label>
+            <input id="a" type="number" step="0.1" value="1.0" />
+          </div>
+          <div class="field">
+            <label for="b">b (frequency / slope)</label>
+            <input id="b" type="number" step="0.01" value="0.15" />
+          </div>
+        </div>
+        <div class="row">
+          <div class="field">
+            <label for="noise">noise (0–1)</label>
+            <input id="noise" type="number" step="0.01" value="0.10" />
+          </div>
+          <div class="field">
+            <label for="points">points</label>
+            <input id="points" type="number" step="1" value="200" />
+          </div>
+        </div>
+        <div class="row">
+          <div class="field">
+            <label for="seed">seed</label>
+            <input id="seed" type="number" step="1" value="42" />
+          </div>
+          <div class="field">
+            <label>&nbsp;</label>
+            <div class="actions">
+              <button id="runBtn">Run Algorithm</button>
+              <button id="resetBtn" class="secondary">Reset</button>
+            </div>
+          </div>
+        </div>
+        <div class="status" id="status">Idle.</div>
+        <div class="metrics" id="metrics" style="display:none;">
+          <div class="pill" id="mPoints">points: —</div>
+          <div class="pill" id="mMin">min: —</div>
+          <div class="pill" id="mMean">mean: —</div>
+          <div class="pill" id="mMax">max: —</div>
+        </div>
+      </div>
+
+      <!-- Output Cards (Charts) -->
+      <div class="card">
+        <h2>Output — Raw vs Smooth</h2>
+        <canvas id="chart1"></canvas>
+      </div>
+    </div>
+
+    <div class="charts" style="margin-top:16px;">
+      <div class="card">
+        <h2>Output — True vs Raw</h2>
+        <canvas id="chart2"></canvas>
+      </div>
+      <div class="card">
+        <h2>Output — Raw Only</h2>
+        <canvas id="chart3"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // --- CONFIG: point to your Flask server ---
+    const API_BASE = "http://127.0.0.1:5000";
+
+    const el = (id) => document.getElementById(id);
+    const statusEl = el("status");
+
+    const ctx1 = el("chart1").getContext("2d");
+    const ctx2 = el("chart2").getContext("2d");
+    const ctx3 = el("chart3").getContext("2d");
+
+    // Create charts
+    const chart1 = new Chart(ctx1, {
+      type: "line",
+      data: { labels: [], datasets: [
+        { label: "Raw", data: [], borderWidth: 2, tension: 0.25 },
+        { label: "Smooth", data: [], borderWidth: 2, tension: 0.25 }
+      ]},
+      options: { responsive: true, animation: false, scales: { x: { display: true }, y: { display: true } } }
+    });
+
+    const chart2 = new Chart(ctx2, {
+      type: "line",
+      data: { labels: [], datasets: [
+        { label: "True", data: [], borderWidth: 2, tension: 0.25 },
+        { label: "Raw", data: [], borderWidth: 2, tension: 0.25 }
+      ]},
+      options: { responsive: true, animation: false }
+    });
+
+    const chart3 = new Chart(ctx3, {
+      type: "line",
+      data: { labels: [], datasets: [
+        { label: "Raw", data: [], borderWidth: 2, tension: 0.25 }
+      ]},
+      options: { responsive: true, animation: false }
+    });
+
+    async function runAlgorithm() {
+      statusEl.textContent = "Running…";
+      const a = parseFloat(el("a").value);
+      const b = parseFloat(el("b").value);
+      const noise = parseFloat(el("noise").value);
+      const points = parseInt(el("points").value, 10);
+      const seed = parseInt(el("seed").value, 10);
+
+      try {
+        const res = await fetch(`${API_BASE}/api/run`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ a, b, noise, points, seed })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+
+        // Update metrics
+        el("metrics").style.display = "grid";
+        el("mPoints").textContent = `points: ${data.metrics.points}`;
+        el("mMin").textContent = `min: ${data.metrics.y_min.toFixed(3)}`;
+        el("mMean").textContent = `mean: ${data.metrics.y_mean.toFixed(3)}`;
+        el("mMax").textContent = `max: ${data.metrics.y_max.toFixed(3)}`;
+
+        // Update charts
+        chart1.data.labels = data.labels;
+        chart1.data.datasets[0].data = data.series.raw;
+        chart1.data.datasets[1].data = data.series.smooth;
+        chart1.update();
+
+        chart2.data.labels = data.labels;
+        chart2.data.datasets[0].data = data.series.true;
+        chart2.data.datasets[1].data = data.series.raw;
+        chart2.update();
+
+        chart3.data.labels = data.labels;
+        chart3.data.datasets[0].data = data.series.raw;
+        chart3.update();
+
+        statusEl.textContent = "Done.";
+      } catch (err) {
+        console.error(err);
+        statusEl.textContent = "Error running algorithm. Check console/network.";
+      }
+    }
+
+    function resetForm() {
+      el("a").value = "1.0";
+      el("b").value = "0.15";
+      el("noise").value = "0.10";
+      el("points").value = "200";
+      el("seed").value = "42";
+      el("metrics").style.display = "none";
+      statusEl.textContent = "Idle.";
+    }
+
+    el("runBtn").addEventListener("click", runAlgorithm);
+    el("resetBtn").addEventListener("click", resetForm);
+
+    // Auto-run once on load for a nice first impression
+    runAlgorithm();
+  </script>
+</body>
+</html>
